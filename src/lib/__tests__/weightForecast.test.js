@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { forecastWeight, linearRegression } from "@/lib/weightForecast";
+import { forecastWeight, linearRegression, slopeStdError } from "@/lib/weightForecast";
 
 const series = (start, kgPerDay, days, from = "2026-10-01") => {
   const base = new Date(`${from}T12:00:00`);
@@ -39,6 +39,37 @@ describe("forecastWeight", () => {
   });
   it("detects a reached goal", () => {
     expect(forecastWeight([{ date: "2026-10-01", weight_kg: 66 }], 66).status).toBe("reached");
+  });
+  describe("estimated range", () => {
+    const noisy = (kgPerDay, noise, days = 40) => series(70, kgPerDay, days)
+      .map((e, i) => ({ ...e, weight_kg: e.weight_kg + noise * Math.sin(i * 2.4) }));
+
+    it("surrounds the central estimate", () => {
+      const f = forecastWeight(noisy(-0.05, 0.4), 66);
+      expect(f.etaEarliest < f.etaDate).toBe(true);
+      expect(f.etaLatest > f.etaDate).toBe(true);
+    });
+    it("widens as weigh-ins get noisier", () => {
+      const width = (f) => new Date(f.etaLatest) - new Date(f.etaEarliest);
+      expect(width(forecastWeight(noisy(-0.05, 0.8), 66))).toBeGreaterThan(width(forecastWeight(noisy(-0.05, 0.2), 66)));
+    });
+    it("is wider when errors are correlated between days", () => {
+      const line = Array.from({ length: 24 }, (_, i) => ({ x: i, y: -0.05 * i }));
+      const add = (f) => line.map((p, i) => ({ x: p.x, y: p.y + f(i) }));
+      const slow = add(i => 0.4 * Math.sin(i / 2)), fast = add(i => 0.4 * Math.sin(i * 2.4));
+      expect(slopeStdError(slow, linearRegression(slow))).toBeGreaterThan(slopeStdError(fast, linearRegression(fast)));
+    });
+    it("leaves the end open when the trend could be flat", () => {
+      const f = forecastWeight(noisy(-0.012, 1.2, 20), 66);
+      expect(f.status).toBe("on_track");
+      expect(f.etaEarliest).toMatch(/^\d{4}-/);
+      expect(f.etaLatest).toBeNull();
+    });
+    it("gives no range with fewer than four weigh-ins", () => {
+      const f = forecastWeight(series(70, -0.1, 3), 66);
+      expect(f.etaDate).toBeTruthy();
+      expect(f.etaEarliest).toBeNull();
+    });
   });
   it("ignores invalid rows and handles empty input", () => {
     expect(forecastWeight([], 60)).toBeNull();

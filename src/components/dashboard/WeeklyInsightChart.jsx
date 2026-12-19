@@ -35,13 +35,15 @@ export default function WeeklyInsightChart({ userEmail }) {
   const weeks = getLast8Weeks();
 
   const { data: foodEntries = [] } = useQuery({
-    queryKey: ["food-entries-week-chart"],
-    queryFn: () => base44.entities.FoodEntry.list("-created_date", 1000),
+    queryKey: ["food-entries-week-chart", userEmail],
+    queryFn: () => base44.entities.FoodEntry.filter({ created_by: userEmail }, "-created_date", 1000),
+    enabled: !!userEmail,
   });
 
   const { data: weightEntries = [] } = useQuery({
-    queryKey: ["weight-entries-chart"],
-    queryFn: () => base44.entities.WeightEntry.list("-date", 100),
+    queryKey: ["weight-entries", userEmail],
+    queryFn: () => base44.entities.WeightEntry.filter({ created_by: userEmail }, "-date", 200),
+    enabled: !!userEmail,
   });
 
   const chartData = weeks.map((weekStart) => {
@@ -49,8 +51,7 @@ export default function WeeklyInsightChart({ userEmail }) {
 
     const weekFood = foodEntries.filter(e =>
       e.date >= weekStart && e.date <= weekEnd &&
-      e.food_name !== "__steps__" && e.food_name !== "__calories_burned__" &&
-      (!userEmail || e.created_by === userEmail)
+      e.food_name !== "__steps__" && e.food_name !== "__calories_burned__"
     );
 
     const daysWithEntries = new Set(weekFood.map(e => e.date)).size;
@@ -58,8 +59,7 @@ export default function WeeklyInsightChart({ userEmail }) {
     const avgCal = daysWithEntries > 0 ? Math.round(totalCal / daysWithEntries) : null;
 
     const weekWeights = weightEntries.filter(e =>
-      e.date >= weekStart && e.date <= weekEnd &&
-      (!userEmail || e.created_by === userEmail)
+      e.date >= weekStart && e.date <= weekEnd
     );
     const avgWeight = weekWeights.length > 0
       ? Math.round((weekWeights.reduce((s, e) => s + e.weight_kg, 0) / weekWeights.length) * 10) / 10

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { Outlet, Link, useLocation } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import { Home, Wallet, Dumbbell, Apple, ShoppingCart, Settings as SettingsIcon } from "lucide-react";
@@ -93,7 +93,9 @@ export default function AppLayout() {
           animate={{ opacity: 1, x: 0 }}
           transition={{ type: "spring", stiffness: 380, damping: 36, mass: 0.8 }}
         >
-          <Outlet />
+          <Suspense fallback={<div className="h-[60vh] flex items-center justify-center"><div className="w-7 h-7 border-4 border-primary/20 border-t-primary rounded-full animate-spin" /></div>}>
+            <Outlet />
+          </Suspense>
         </motion.div>
       </main>
 

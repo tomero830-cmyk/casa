@@ -75,8 +75,9 @@ export default function TodayWidgets({ userEmail, goalCalories = 1400 }) {
   });
 
   const { data: weightEntries = [] } = useQuery({
-    queryKey: ["weight-entries-all"],
-    queryFn: () => base44.entities.WeightEntry.list("-date", 200),
+    queryKey: ["weight-entries", userEmail],
+    queryFn: () => base44.entities.WeightEntry.filter({ created_by: userEmail }, "-date", 200),
+    enabled: !!userEmail,
   });
 
   const mine = todayEntries.filter(e => e.created_by === userEmail);
@@ -87,10 +88,10 @@ export default function TodayWidgets({ userEmail, goalCalories = 1400 }) {
   const todaysWorkouts = workouts.filter(w => w.date === today);
   const workoutDone = todaysWorkouts.length > 0 && todaysWorkouts.every(w => w.is_completed);
 
-  // Own weights + legacy entries without an owner, oldest → newest
+  // Own weights, oldest → newest
   const myWeights = useMemo(() => weightEntries
-    .filter(e => e.date && (e.created_by === userEmail || !e.created_by))
-    .sort((a, b) => a.date.localeCompare(b.date)), [weightEntries, userEmail]);
+    .filter(e => e.date)
+    .sort((a, b) => a.date.localeCompare(b.date)), [weightEntries]);
   const latestWeight = myWeights[myWeights.length - 1];
   const firstWeight = myWeights[0];
   const weightChange = latestWeight && firstWeight && firstWeight !== latestWeight

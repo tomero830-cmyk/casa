@@ -27,6 +27,46 @@ export function linearRegression(points) {
   return { slope, intercept, r2 };
 }
 
+const MIN_SLOPE = 0.005;      // kg/day below which the trend counts as flat
+const RANGE_Z = 1.28;         // ~80% two-sided range
+const MAX_RANGE_DAYS = 730;   // a later bound than this is reported as open-ended
+
+/**
+ * Standard error of the fitted slope. Weigh-ins on nearby days are correlated (water, salt),
+ * which makes the textbook formula too confident, so it is widened by the lag-1
+ * autocorrelation of the residuals.
+ */
+export function slopeStdError(points, fit) {
+  const n = points.length;
+  if (!fit || n < 4) return null;
+  const mx = points.reduce((s, p) => s + p.x, 0) / n;
+  const sxx = points.reduce((s, p) => s + (p.x - mx) ** 2, 0);
+  const res = points.map(p => p.y - (fit.intercept + fit.slope * p.x));
+  const sse = res.reduce((s, r) => s + r * r, 0);
+  if (sxx === 0) return null;
+  if (sse < 1e-12) return 0;
+  const lag1 = res.slice(1).reduce((s, r, i) => s + r * res[i], 0) / sse;
+  const rho = Math.min(0.8, Math.max(0, lag1));
+  return Math.sqrt(sse / (n - 2) / sxx) * Math.sqrt((1 + rho) / (1 - rho));
+}
+
+/**
+ * Days from today until the goal at the fast and slow ends of the plausible slopes.
+ * The line pivots around the middle of the data. `latest: null` = no reliable upper bound.
+ */
+function etaRange(points, fit, goal, todayX) {
+  const se = slopeStdError(points, fit);
+  if (se === null) return null;
+  const mx = points.reduce((s, p) => s + p.x, 0) / points.length;
+  const my = points.reduce((s, p) => s + p.y, 0) / points.length;
+  const dir = Math.sign(fit.slope);
+  const daysAt = (speed) => Math.max(0, Math.ceil(mx + (goal - my) / (dir * speed) - todayX));
+  const fast = Math.abs(fit.slope) + RANGE_Z * se;
+  const slow = Math.abs(fit.slope) - RANGE_Z * se;
+  const latest = slow < MIN_SLOPE ? null : daysAt(slow);
+  return { earliest: daysAt(fast), latest: latest !== null && latest > MAX_RANGE_DAYS ? null : latest };
+}
+
 /**
  * Forecasts when `goal` will be reached.
  * @param {{date: string, weight_kg: number}[]} entries weigh-ins (any order)
@@ -35,7 +75,9 @@ export function linearRegression(points) {
  * @returns {null | {
  *   status: "reached" | "on_track" | "wrong_direction" | "flat",
  *   current: number, goal: number, kgPerWeek: number,
- *   etaDate?: string, daysLeft?: number, confidence: "low" | "medium" | "high",
+ *   etaDate?: string, daysLeft?: number,
+ *   etaEarliest?: string | null, etaLatest?: string | null,  // estimated range; null = unknown / open-ended
+ *   confidence: "low" | "medium" | "high",
  *   trend: {date: string, weight: number}[]
  * }}
  */
@@ -55,7 +97,8 @@ export function forecastWeight(entries, goal, { windowDays = 42, today } = {}) {
   }
 
   const recent = valid.filter(p => p.x >= last.x - windowDays);
-  const fit = linearRegression(recent.length >= 3 ? recent : valid);
+  const used = recent.length >= 3 ? recent : valid;
+  const fit = linearRegression(used);
   if (!fit) return { status: "flat", current, goal, kgPerWeek: 0, confidence: "low", trend: [] };
 
   const kgPerWeek = Math.round(fit.slope * 7 * 100) / 100;
@@ -63,7 +106,7 @@ export function forecastWeight(entries, goal, { windowDays = 42, today } = {}) {
   const confidence = recent.length >= 8 && spanDays >= 21 && fit.r2 >= 0.5 ? "high"
     : recent.length >= 4 && spanDays >= 10 ? "medium" : "low";
 
-  if (Math.abs(fit.slope) < 0.005) return { status: "flat", current, goal, kgPerWeek, confidence, trend: [] };
+  if (Math.abs(fit.slope) < MIN_SLOPE) return { status: "flat", current, goal, kgPerWeek, confidence, trend: [] };
   const movingToward = losing ? fit.slope < 0 : fit.slope > 0;
   if (!movingToward) return { status: "wrong_direction", current, goal, kgPerWeek, confidence, trend: [] };
 
@@ -77,6 +120,10 @@ export function forecastWeight(entries, goal, { windowDays = 42, today } = {}) {
     return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
   };
 
+  const range = etaRange(used, fit, goal, todayX);
+  const etaEarliest = range ? toStr(todayX + range.earliest) : null;
+  const etaLatest = range && range.latest !== null ? toStr(todayX + range.latest) : null;
+
   // Points for drawing the projected line: today → goal date
   const steps = Math.min(daysLeft, 365);
   const trend = [0, Math.round(steps / 2), steps].map(d => ({
@@ -84,5 +131,5 @@ export function forecastWeight(entries, goal, { windowDays = 42, today } = {}) {
     weight: Math.round((trendNow + fit.slope * d) * 10) / 10,
   }));
 
-  return { status: "on_track", current, goal, kgPerWeek, etaDate: toStr(etaX), daysLeft, confidence, trend };
+  return { status: "on_track", current, goal, kgPerWeek, etaDate: toStr(etaX), daysLeft, etaEarliest, etaLatest, confidence, trend };
 }

@@ -154,7 +154,7 @@ export default function NutritionStats({ userEmail, goalCalories = 1400 }) {
 
   const { data: weightEntries = [] } = useQuery({
     queryKey: ["weight-entries", userEmail],
-    queryFn: () => base44.entities.WeightEntry.list("-date", 200),
+    queryFn: () => base44.entities.WeightEntry.filter({ created_by: userEmail }, "-date", 200),
     enabled: !!userEmail,
   });
 

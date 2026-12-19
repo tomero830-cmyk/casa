@@ -21,13 +21,13 @@ export default function WeightTracker({ userEmail }) {
 
   const { data: weightEntries = [] } = useQuery({
     queryKey: ["weight-entries", userEmail],
-    queryFn: () => base44.entities.WeightEntry.list("-date", 200),
+    queryFn: () => base44.entities.WeightEntry.filter({ created_by: userEmail }, "-date", 200),
     enabled: !!userEmail,
   });
 
   const { data: foodEntries = [] } = useQuery({
     queryKey: ["food-entries-weight-chart", userEmail],
-    queryFn: () => base44.entities.FoodEntry.list("-date", 500),
+    queryFn: () => base44.entities.FoodEntry.filter({ created_by: userEmail }, "-date", 500),
     enabled: !!userEmail,
   });
 
@@ -74,7 +74,7 @@ export default function WeightTracker({ userEmail }) {
   const chartData = useMemo(() => {
     // Weekly calories from food entries (excluding steps/burned)
     const myFood = foodEntries.filter(
-      e => e.created_by === userEmail && e.food_name !== "__steps__" && e.food_name !== "__calories_burned__"
+      e => e.food_name !== "__steps__" && e.food_name !== "__calories_burned__"
     );
     const calByWeek = {};
     const countByWeek = {};
@@ -86,17 +86,8 @@ export default function WeightTracker({ userEmail }) {
       countByWeek[week].add(e.date);
     });
 
-    // Weight entries by date
-    const weightByDate = {};
-    weightEntries.forEach(e => {
-      if (e.created_by === userEmail || !e.created_by) {
-        weightByDate[e.date] = e.weight_kg;
-      }
-    });
-
     // Merge: for each weight entry, find its week's avg calories
     const allWeights = [...weightEntries]
-      .filter(e => !e.created_by || e.created_by === userEmail)
       .sort((a, b) => a.date.localeCompare(b.date));
 
     return allWeights.map(w => {
@@ -111,7 +102,7 @@ export default function WeightTracker({ userEmail }) {
         id: w.id,
       };
     });
-  }, [weightEntries, foodEntries, userEmail]);
+  }, [weightEntries, foodEntries]);
 
   const latestWeight = chartData.length > 0 ? chartData[chartData.length - 1].weight : null;
   const firstWeight = chartData.length > 0 ? chartData[0].weight : null;

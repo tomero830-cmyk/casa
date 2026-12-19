@@ -11,6 +11,17 @@ import { cn } from "@/lib/utils";
 
 const CONFIDENCE_LABEL = { high: "הערכה טובה", medium: "הערכה סבירה", low: "מעט נתונים, הערכה גסה" };
 
+const longDate = (dateStr, withYear = true) =>
+  parseDateStr(dateStr).toLocaleDateString("he-IL", { day: "numeric", month: "long", ...(withYear && { year: "numeric" }) });
+
+/** Headline for the forecast: a date range when there is one, otherwise the single estimate. */
+function etaHeadline({ etaDate, etaEarliest, etaLatest }) {
+  if (!etaEarliest || etaEarliest === etaLatest) return { lead: "צפוי בערך ב-", text: longDate(etaDate) };
+  if (!etaLatest) return { lead: "צפוי לא לפני", text: longDate(etaEarliest) };
+  const sameYear = etaEarliest.slice(0, 4) === etaLatest.slice(0, 4);
+  return { lead: "צפוי בערך בין", text: `${longDate(etaEarliest, !sameYear)} ל-${longDate(etaLatest)}` };
+}
+
 function GoalInput({ initial, onSave, onCancel }) {
   const [value, setValue] = useState(initial ? String(initial) : "");
   const [saving, setSaving] = useState(false);
@@ -54,16 +65,11 @@ export default function WeightForecast({ userEmail }) {
 
   const { data: weightEntries = [] } = useQuery({
     queryKey: ["weight-entries", userEmail],
-    queryFn: () => base44.entities.WeightEntry.list("-date", 200),
+    queryFn: () => base44.entities.WeightEntry.filter({ created_by: userEmail }, "-date", 200),
     enabled: !!userEmail,
   });
 
-  const mine = useMemo(
-    () => weightEntries.filter(e => e.created_by === userEmail || !e.created_by),
-    [weightEntries, userEmail]
-  );
-
-  const forecast = useMemo(() => (goal ? forecastWeight(mine, goal, { today: todayStr() }) : null), [mine, goal]);
+  const forecast = useMemo(() => (goal ? forecastWeight(weightEntries, goal, { today: todayStr() }) : null), [weightEntries, goal]);
 
   const saveGoal = async (value) => {
     try {
@@ -95,7 +101,7 @@ export default function WeightForecast({ userEmail }) {
 
   const losing = goal < (forecast?.current ?? goal);
   // Progress from the first recorded weigh-in toward the goal
-  const start = [...mine].sort((a, b) => a.date.localeCompare(b.date))[0]?.weight_kg;
+  const start = [...weightEntries].sort((a, b) => a.date.localeCompare(b.date))[0]?.weight_kg;
   const progressPct = forecast && start != null && start !== goal
     ? Math.max(0, Math.min(100, ((start - forecast.current) / (start - goal)) * 100))
     : 0;
@@ -126,17 +132,15 @@ export default function WeightForecast({ userEmail }) {
       ) : forecast.status === "on_track" ? (
         <>
           <div>
-            <p className="text-xs text-muted-foreground">בקצב הנוכחי, היעד של {goal} ק״ג צפוי בערך ב-</p>
-            <p className="text-2xl font-semibold mt-0.5">
-              {parseDateStr(forecast.etaDate).toLocaleDateString("he-IL", { day: "numeric", month: "long", year: "numeric" })}
-            </p>
+            <p className="text-xs text-muted-foreground">בקצב הנוכחי, היעד של {goal} ק״ג {etaHeadline(forecast).lead}</p>
+            <p className="text-xl font-semibold mt-0.5">{etaHeadline(forecast).text}</p>
           </div>
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
             <span className={cn("inline-flex items-center gap-1 font-medium", "text-primary")}>
               <TrendIcon className="w-3.5 h-3.5" />
               {Math.abs(forecast.kgPerWeek)} ק״ג בשבוע
             </span>
-            <span className="text-muted-foreground">עוד {forecast.daysLeft} ימים</span>
+            <span className="text-muted-foreground">{forecast.etaEarliest ? "באמצע הטווח: " : ""}עוד {forecast.daysLeft} ימים</span>
             <span className="text-muted-foreground">· {CONFIDENCE_LABEL[forecast.confidence]}</span>
           </div>
           <div className="h-1.5 rounded-full bg-muted overflow-hidden">

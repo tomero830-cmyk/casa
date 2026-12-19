@@ -12,7 +12,7 @@ A mobile-first household app for two: nutrition and calorie balance, weight tren
 
 ## Highlights
 
-- **Weight-goal forecast** – least-squares trend over the last ~6 weeks of weigh-ins, projected to the user's goal with a confidence level (`src/lib/weightForecast.js`, pure and testable).
+- **Weight-goal forecast** – least-squares trend over the last ~6 weeks of weigh-ins, projected to the user's goal as an estimated date range rather than a single date (`src/lib/weightForecast.js`, pure and unit-tested).
 - **Strength log** – per-set logging with last-session hints, automatic PR detection (Epley 1RM), progress charts and reusable workout templates (`src/lib/gym.js`).
 - **Shared weekly goal** – workout days from gym sets, watch workouts and completed plans, de-duplicated per person-day, with a streak (`src/lib/weeklyGoal.js`).
 - **Watch workouts** – indoor walks (time goal = recent average +10%) and outdoor runs (weekly km, pace) synced from Apple Health.
@@ -23,7 +23,7 @@ A mobile-first household app for two: nutrition and calorie balance, weight tren
 - **Apple Health sync** – an iOS Shortcut posts daily steps and burned calories to a Deno server function (`base44/functions/logSteps`), authenticated with a shared secret and attributed per user.
 - **Optimistic UI** – the shopping list updates instantly and rolls back on failure (TanStack Query `onMutate` / rollback).
 - **Design system** – CSS-variable theme with automatic dark mode, soft card surfaces, floating navigation, direction-aware page transitions (framer-motion), thin line icons, Hebrew serif/sans pairing.
-- **Privacy by default** – per-user data is filtered on the server (`created_by`), no personal values in code; household-specific settings come from environment variables.
+- **Private by rule, not by query** – row-level security on every household entity (`rls` in `base44/entities`): health and income rows are readable only by their owner, shared lists only by signed-in users. No personal values in code; household-specific settings come from environment variables.
 
 ## Stack
 
@@ -50,6 +50,20 @@ base44/
   entities/*.jsonc     data schemas
   functions/logSteps   Deno server function for Apple Health sync
 ```
+
+## Decisions and lessons
+
+**A query filter is not access control.** The app filtered personal data by owner, and I had described that as "privacy by default". A review showed the filter was only a parameter sent by the client: with no row-level rules, the API answered requests that skipped it, even anonymous ones. The fix was owner-only rules for personal entities and signed-in-only rules for shared ones, checked by repeating the anonymous requests and getting nothing back. Moving the remaining client-side filters to the query also fixed a monthly-loss figure that had no owner filter at all.
+
+**A forecast should show how unsure it is.** A single target date looked more precise than the data allowed. The forecast now shows a range built from the uncertainty of the trend's slope. Weigh-ins on nearby days move together (water, salt), so the textbook formula is too confident; the range is widened by how correlated the errors are. When the trend could plausibly be flat, the app says "not before" instead of inventing an end date.
+
+**Optimistic updates where waiting hurts.** Ticking items off in a supermarket with poor reception has to feel instant, so the shopping list and gym log update first and roll back if the server refuses. The cost is extra cache code per mutation, so other screens simply wait for the server.
+
+**Count days, not records.** One workout can appear as gym sets, a watch workout and a completed plan. The shared weekly goal counts unique person-days, so no source has to know about the others and adding a new one cannot double-count.
+
+**A calendar date is not a timestamp.** `toISOString()` returns the UTC date, which in Israel is still yesterday for the first hours after midnight. That would file a late-night meal under the wrong day. Dates are therefore plain local `YYYY-MM-DD` strings with their own helpers (`src/lib/dates.js`).
+
+The backend is a managed platform by choice. What moving off it would take is sketched in [docs/leaving-base44.md](docs/leaving-base44.md).
 
 ## Running locally
 

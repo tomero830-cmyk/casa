@@ -33,3 +33,8 @@ base44/.app.jsonc
 !.env.example
 casa-source.md
 casa-code.json
+
+# Base44 working copy with secrets: lives outside the repo, never commit
+casa-base44-check/
+*-secrets.env
+*-secret.txt

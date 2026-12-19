@@ -1,11 +1,14 @@
+import { lazy, Suspense } from "react";
 import { useAuth } from "@/lib/AuthContext";
 import { HOUSEHOLD_NAME } from "@/lib/household";
 import { usePrefs } from "@/lib/prefs";
-import WeeklyInsightChart from "@/components/dashboard/WeeklyInsightChart";
 import TodayWidgets from "@/components/dashboard/TodayWidgets";
 import WalkGoalCard from "@/components/dashboard/WalkGoalCard";
 import RunsCard from "@/components/dashboard/RunsCard";
 import SharedGoalCard from "@/components/dashboard/SharedGoalCard";
+
+// Recharts is heavy: load it after the rest of the home screen is visible
+const WeeklyInsightChart = lazy(() => import("@/components/dashboard/WeeklyInsightChart"));
 
 export default function Dashboard() {
   const { user } = useAuth();
@@ -40,7 +43,11 @@ export default function Dashboard() {
       {home.today && <TodayWidgets userEmail={user?.email} goalCalories={goalCalories} />}
 
       {/* Weekly Insight Chart */}
-      {home.weekly && <WeeklyInsightChart userEmail={user?.email} />}
+      {home.weekly && (
+        <Suspense fallback={<div className="surface h-64 animate-pulse" />}>
+          <WeeklyInsightChart userEmail={user?.email} />
+        </Suspense>
+      )}
 
     </div>
   );
